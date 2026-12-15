@@ -50,10 +50,11 @@ final class Presence
             return 'start';
         }
         $elapsed = $this->now() - $state['at'];
+        $interval = ($state['spool_pending'] ?? false) ? self::MIN_INTERVAL_MS : $state['interval_ms'];
 
         // A record from the future means the clock moved back; waiting for it
         // could mean days of silence.
-        return $elapsed < 0 || $elapsed >= $state['interval_ms'] ? 'interval' : null;
+        return $elapsed < 0 || $elapsed >= $interval ? 'interval' : null;
     }
 
     /**
@@ -62,11 +63,11 @@ final class Presence
      * interval header replaces the stored interval; a missing or broken one
      * keeps it.
      */
-    public function record(?string $intervalHeader): void
+    public function record(?string $intervalHeader, bool $spoolPending = false): void
     {
         $state = $this->read();
         $interval = self::parseInterval($intervalHeader) ?? ($state['interval_ms'] ?? self::INTERVAL_MS);
-        $this->write(['at' => $this->now(), 'interval_ms' => $interval]);
+        $this->write(['at' => $this->now(), 'interval_ms' => $interval, 'spool_pending' => $spoolPending]);
     }
 
     /**
@@ -89,7 +90,7 @@ final class Presence
     }
 
     /**
-     * @return array{at: int, interval_ms: int}|null
+     * @return array{at: int, interval_ms: int, spool_pending?: bool}|null
      */
     private function read(): ?array
     {
@@ -108,7 +109,7 @@ final class Presence
     }
 
     /**
-     * @param array{at: int, interval_ms: int} $state
+     * @param array{at: int, interval_ms: int, spool_pending: bool} $state
      */
     private function write(array $state): void
     {

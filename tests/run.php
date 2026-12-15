@@ -1809,7 +1809,7 @@ $failing = $request($dsn, $flaky);
 $failing->captureMessage('lost');
 $failing->flush();
 $presenceNow += 1;
-$request($dsn, $flaky)->flush();
+expect(!$request($dsn, $flaky)->flush(), 'flush should report a failed heartbeat');
 expect($triggersOf($flaky) === ['start', 'interval'], 'a failed error envelope should not restart the interval');
 $request($dsn, $flaky)->flush();
 expect($triggersOf($flaky) === ['start', 'interval'], 'a failed heartbeat should not be retried per request');
@@ -1820,6 +1820,39 @@ expect(
     $triggersOf($flaky) === ['start', 'interval', 'interval'],
     'a failed heartbeat should be sent again at the next interval'
 );
+
+// A local spool failure can recover before the normal presence interval.
+$spoolPath = tempnam(sys_get_temp_dir(), 'monica-heartbeat-');
+expect($spoolPath !== false, 'the test needs a file obstructing the spool directory');
+$spoolOptions = [
+    'dsn' => $presenceDsn(),
+    'environment' => 'test',
+    'transport' => 'spool',
+    'spool_dir' => $spoolPath,
+    'auto_capture' => false,
+    'clock' => static function () use (&$presenceNow): int {
+        return $presenceNow;
+    },
+];
+expect(!(new Client($spoolOptions))->flush(), 'flush should report the spool write failure');
+unlink($spoolPath);
+$presenceNow += 59999;
+expect((new Client($spoolOptions))->flush() && !is_dir($spoolPath), 'requests should share the retry delay');
+$presenceNow++;
+expect((new Client($spoolOptions))->flush(), 'the next request should retry after one minute');
+$files = glob($spoolPath . '/*.json') ?: [];
+expect(count($files) === 1, 'the retry should spool one heartbeat');
+$envelope = json_decode((string) file_get_contents($files[0]), true);
+expect($envelope['items'][0]['type'] === 'client_report', 'the spooled envelope should contain a heartbeat');
+$presenceNow += $day - 1;
+(new Client($spoolOptions))->flush();
+expect(count(glob($spoolPath . '/*.json') ?: []) === 1, 'a successful spool write should restore the daily interval');
+$presenceNow++;
+(new Client($spoolOptions))->flush();
+$files = glob($spoolPath . '/*.json') ?: [];
+expect(count($files) === 2, 'the next daily heartbeat should still be sent');
+array_map('unlink', $files);
+rmdir($spoolPath);
 
 // Requests that overlap a due heartbeat do not all send one: the first flush
 // claims the interval before it sends.
