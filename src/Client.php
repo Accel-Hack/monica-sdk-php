@@ -23,7 +23,7 @@ use Throwable;
 final class Client
 {
     public const SDK_NAME = 'ah-monica/monica';
-    public const SDK_VERSION = '0.3.0';
+    public const SDK_VERSION = '0.3.1';
 
     private EventFactory $eventFactory;
     private TransportInterface $transport;
