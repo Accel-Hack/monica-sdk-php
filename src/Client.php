@@ -174,15 +174,14 @@ final class Client
         // Events are proof enough that the SDK is alive, so the heartbeat only
         // goes out on a flush with nothing else to send.
         $trigger = $this->queue === [] ? $this->presence->due() : null;
-        if ($trigger !== null) {
-            // Claim the interval before sending, so the requests that overlap
-            // this one do not all send a heartbeat too. A failed heartbeat is
-            // then given up until the next interval rather than tried on every
-            // request; a 202 overwrites the claim with MONICA's interval.
-            $this->presence->record(null);
-            $this->send([$this->eventFactory->clientReport($trigger)], $timeoutMilliseconds);
-        }
         $accepted = true;
+        if ($trigger !== null) {
+            // Limit concurrent attempts. A local spool failure needs only a
+            // short backoff; send() restores the usual interval on success.
+            $this->presence->record(null, $this->transportMode === 'spool');
+            $response = $this->send([$this->eventFactory->clientReport($trigger)], $timeoutMilliseconds);
+            $accepted = $response->outcome() === Outcome::ACCEPTED;
+        }
         while ($this->queue !== []) {
             $items = array_slice($this->queue, 0, $this->batchSize);
             $response = $this->send($items, $timeoutMilliseconds);

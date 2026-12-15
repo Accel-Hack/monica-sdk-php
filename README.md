@@ -202,12 +202,14 @@ SDK は、MONICA が「この SDK はまだ動いている」と分かるよう�
   - 記録が無い。初回や、記録が消えた後（`trigger` は `start`）
   - 最後に `202` を受けてから間隔（既定 1 日）が過ぎた（`trigger` は `interval`）
 - queue に event があるときは送りません。event の `202` でも期限が伸びます
-- 送る直前に時刻を記録するので、送信に失敗しても次の間隔まで送り直しません
+- heartbeat の送信に失敗した `flush()` は `false` を返します。直接送信の場合は次の通常の間隔で、
+  spool への書き込みに失敗した場合は1分経過後の最初の空の `flush()` で再試行します。
+  spool に書き込めた時点から通常の間隔に戻ります
 - 常駐プロセス（queue worker など）では、`flush()` を呼んだときにしか判定しません。
   shutdown まで `flush()` を呼ばない作りなら、定期的に `flush()` を呼んでください
 - **状態の置き場所**: APCu が有効なら APCu の `monica-presence-<DSN の sha1>`、無ければ
   `sys_get_temp_dir()/monica-presence-<実行 user の uid>-<DSN の sha1>.json`
-  （`{"at": <ms>, "interval_ms": <ms>}`）です。同じ host の worker 同士はこれを共有します。
+  です。同じ host の worker 同士はこれを共有します。
   lock はしないので、同時に判定した worker が 2 件送ることがあります
 - APCu は FPM の再起動で消えるので、再起動後の最初の flush で `start` を送ります。CLI は
   通常 APCu が無効なので一時ファイルを使います
